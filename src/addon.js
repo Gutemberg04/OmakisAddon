@@ -18,8 +18,7 @@ const manifest = {
   name: 'OmakisAddon',
   description:
     'OmakisAddon — assista aos animes, doramas e filmes do site Animes Digital (animesdigital.org) ' +
-    'direto no Stremio. Catálogo com os últimos títulos, busca e players em HLS/MP4, ' +
-    'além dos catálogos e fontes extras do FenixFlix. ' +
+    'direto no Stremio. Catálogo "Novos Episódios" misturado com o FenixFlix, busca e players em HLS/MP4. ' +
     'Addon não oficial, sem vínculo com os sites.',
   logo: `${config.PUBLIC_URL}/logo.svg`,
   // "tv" é o tipo que alguns clientes (Nuvio) usam para séries. Declaramos os
@@ -27,7 +26,7 @@ const manifest = {
   // "movie" serve para filmes do site abertos a partir de catálogos externos.
   types: ['series', 'tv', 'movie'],
   resources: [
-    { name: 'catalog', types: ['series', 'tv', 'movie'] },
+    { name: 'catalog', types: ['series', 'tv'] },
     { name: 'meta', types: ['series', 'tv', 'movie'] },
     { name: 'stream', types: ['series', 'tv', 'movie'] }
   ],
@@ -37,8 +36,8 @@ const manifest = {
   catalogs: [
     {
       type: 'series',
-      id: 'latest',
-      name: 'Últimos Animes',
+      id: 'mix-new',
+      name: 'Novos Episódios',
       extra: [{ name: 'skip', isRequired: false }]
     },
     {
@@ -46,9 +45,7 @@ const manifest = {
       id: 'search',
       name: 'Buscar Animes',
       extra: [{ name: 'search', isRequired: true }]
-    },
-    // Catálogos espelhados do FenixFlix (vazios se FENIXFLIX=false).
-    ...fenixflix.manifestCatalogs()
+    }
   ],
   behaviorHints: {
     adult: false
@@ -61,25 +58,73 @@ const builder = new addonBuilder(manifest)
 // Catálogo
 // ---------------------------------------------------------------------------
 
-builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
-  const skip = Math.max(0, Number(extra.skip) || 0)
+const MIX_NEW_LIMIT = 60
 
-  // Catálogos espelhados do FenixFlix.
-  const fenixCatalog = fenixflix.catalogById(type, id)
-  if (fenixCatalog) {
-    try {
-      return { metas: await fenixflix.getCatalog(type, fenixCatalog, skip) }
-    } catch (error) {
-      console.error(`[fenixflix] erro no catálogo "${id}":`, error.message)
-      return { metas: [] }
+/** Chave usada para reconhecer o mesmo título em fontes diferentes. */
+function titleKey(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\((?:19|20)\d{2}\)/g, ' ')
+    .replace(/\b(dublado|legendado|dub|leg)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Mistura listas alternando os itens (fonte A, fonte B, fonte A...) e remove
+ * os títulos repetidos. Assim nenhuma fonte aparece toda no começo da lista.
+ */
+function interleaveByTitle(groups, limit = MIX_NEW_LIMIT) {
+  const items = []
+  const seen = new Set()
+  const longest = groups.reduce((max, group) => Math.max(max, group.length), 0)
+
+  for (let index = 0; index < longest && items.length < limit; index++) {
+    for (const group of groups) {
+      const item = group[index]
+      if (!item) continue
+
+      const key = titleKey(item.name)
+      if (!key || seen.has(key)) continue
+
+      seen.add(key)
+      items.push(item)
+
+      if (items.length >= limit) break
     }
   }
+
+  return items
+}
+
+/** "Novos Episódios" = Últimos Animes (site) + Novos Episódios (FenixFlix). */
+async function getMixedNewEpisodes(skip = 0) {
+  const [siteItems, fenixItems] = await Promise.all([
+    scraper.getLatest(0).catch((error) => {
+      console.warn('[animesdigital] catálogo indisponível:', error.message)
+      return []
+    }),
+    fenixflix.getNewEpisodes().catch((error) => {
+      console.warn('[fenixflix] catálogo indisponível:', error.message)
+      return []
+    })
+  ])
+
+  const mixed = interleaveByTitle([siteItems, fenixItems])
+  return skip > 0 ? mixed.slice(skip) : mixed
+}
+
+builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
+  const skip = Math.max(0, Number(extra.skip) || 0)
 
   if (!isSeriesType(type)) return { metas: [] }
 
   try {
-    if (id === 'latest') {
-      return { metas: await scraper.getLatest(skip) }
+    if (id === 'mix-new') {
+      return { metas: await getMixedNewEpisodes(skip) }
     }
 
     if (id === 'search') {

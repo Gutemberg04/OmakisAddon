@@ -337,9 +337,8 @@ app.get('/', (req, res) => {
       </ol>
 
       <ul>
-        <li>Catálogo com os últimos animes adicionados</li>
+        <li>Catálogo "Novos Episódios" misturando Animes Digital e FenixFlix, sem títulos repetidos</li>
         <li>Busca integrada na aba Explorar do Stremio</li>
-        <li>Catálogos extras do FenixFlix (filmes, séries, datas especiais e novos episódios)</li>
         <li>Fontes também em títulos abertos por catálogos de terceiros (TMDB/IMDb)</li>
         <li>Episódios em HLS (Player FHD) e MP4 (Player 2)</li>
       </ul>

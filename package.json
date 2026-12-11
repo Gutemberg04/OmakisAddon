@@ -1,6 +1,6 @@
 {
   "name": "omakis-addon",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "OmakisAddon — addon não oficial do Stremio para o site Animes Digital (animesdigital.org)",
   "main": "src/server.js",

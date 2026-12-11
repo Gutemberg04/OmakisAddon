@@ -11,7 +11,10 @@ Desenvolvido com o [Stremio Addon SDK](https://github.com/Stremio/stremio-addon-
 
 ## Recursos
 
-- **Catálogo "Últimos Animes"** — lista os títulos recém-adicionados no site, com paginação.
+- **Catálogo "Novos Episódios"** — mistura os títulos recém-adicionados no
+  Animes Digital com os *Novos Episódios* do
+  [FenixFlix](https://fenixflix.fenixhub.online/configure), alternando as duas
+  fontes e removendo os títulos repetidos. Pode ser desligado com `FENIXFLIX=false`.
 - **Busca integrada** — pesquise direto na aba Explorar do Stremio.
 - **Ficha completa** — pôster, sinopse, ano, gêneros e lista de episódios
   (inclusive séries longas com centenas de episódios, que o site pagina).
@@ -27,10 +30,8 @@ Desenvolvido com o [Stremio Addon SDK](https://github.com/Stremio/stremio-addon-
 - **Fontes em títulos de outros catálogos** — ao abrir um anime/série/filme em
   catálogos de terceiros (TMDB, IMDb, listas de outros addons), o addon
   identifica o título e mostra as fontes do site Animes Digital também ali.
-- **Catálogos e fontes extras do FenixFlix** — espelha as listas
-  *Filmes Populares*, *Séries Populares*, *Datas Especiais* e *Novos Episódios*
-  do addon [FenixFlix](https://fenixflix.fenixhub.online/configure) e soma as
-  fontes dele às do Animes Digital. Pode ser desligado com `FENIXFLIX=false`.
+- **Fontes extras do FenixFlix** — as fontes dele são somadas às do Animes
+  Digital em todos os títulos.
 - **Cache em memória** para reduzir requisições ao site e acelerar a navegação.
 
 > O addon apenas lê páginas públicas do site. Não hospeda, armazena nem

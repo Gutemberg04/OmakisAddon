@@ -22,49 +22,10 @@ const TTL = {
   stream: 15 * 60 * 1000
 }
 
-// Catálogos nossos -> catálogo equivalente no FenixFlix.
-const CATALOGS = {
-  'fenix-movies': {
-    type: 'movie',
-    remote: 'populares_fenix',
-    name: 'FenixFlix • Filmes Populares'
-  },
-  'fenix-series': {
-    type: 'series',
-    remote: 'populares_fenix',
-    name: 'FenixFlix • Séries Populares'
-  },
-  'fenix-special': {
-    type: 'movie',
-    remote: 'sazonal_fenix',
-    name: 'FenixFlix • Datas Especiais'
-  },
-  'fenix-new': {
-    type: 'series',
-    remote: 'episodios_novos',
-    name: 'FenixFlix • Novos Episódios'
-  }
-}
-
-/** Itens de catálogo prontos para o manifest (quando a integração está ativa). */
-function manifestCatalogs() {
-  if (!SETTINGS.enabled) return []
-  return Object.entries(CATALOGS).map(([id, catalog]) => ({
-    type: catalog.type,
-    id,
-    name: catalog.name,
-    extra: [{ name: 'skip', isRequired: false }]
-  }))
-}
-
-/** Descobre o catálogo remoto a partir do id que declaramos no manifest. */
-function catalogById(type, id) {
-  if (!SETTINGS.enabled) return null
-  const catalog = CATALOGS[id]
-  if (!catalog) return null
-  if (normalizeType(type) !== catalog.type) return null
-  return catalog
-}
+// Catálogo único que é misturado com o "Últimos Animes" do Animes Digital.
+// Não declaramos os demais catálogos do FenixFlix: o addon expõe uma lista
+// misturada ("Novos Episódios") para não duplicar conteúdo na interface.
+const NEW_EPISODES = { type: 'series', remote: 'episodios_novos' }
 
 function normalizeType(type) {
   return type === 'tv' ? 'series' : type
@@ -90,19 +51,19 @@ async function fetchJson(path) {
   return response.json()
 }
 
-async function getCatalog(type, catalog, skip = 0) {
-  const remoteType = normalizeType(type)
+/** Itens de "Novos Episódios" do FenixFlix, sem repetir IDs. */
+async function getNewEpisodes() {
+  if (!SETTINGS.enabled) return []
 
-  const items = await cache.wrap(
-    `fenix:catalog:${remoteType}:${catalog.remote}`,
+  return cache.wrap(
+    `fenix:catalog:${NEW_EPISODES.remote}`,
     TTL.catalog,
     async () => {
       const data = await fetchJson(
-        `catalog/${remoteType}/${encodeURIComponent(catalog.remote)}.json`
+        `catalog/${NEW_EPISODES.type}/${encodeURIComponent(NEW_EPISODES.remote)}.json`
       )
       const metas = Array.isArray(data && data.metas) ? data.metas : []
 
-      // Alguns catálogos vêm com itens repetidos.
       const seen = new Set()
       return metas.filter((meta) => {
         if (!meta || typeof meta.id !== 'string' || seen.has(meta.id)) return false
@@ -111,8 +72,6 @@ async function getCatalog(type, catalog, skip = 0) {
       })
     }
   )
-
-  return skip > 0 ? items.slice(skip) : items
 }
 
 async function getMeta(type, id) {
@@ -159,9 +118,7 @@ async function getStreams(type, id) {
 
 module.exports = {
   enabled: SETTINGS.enabled,
-  manifestCatalogs,
-  catalogById,
-  getCatalog,
+  getNewEpisodes,
   getMeta,
   getStreams
 }
