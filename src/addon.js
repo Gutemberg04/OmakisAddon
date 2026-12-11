@@ -253,12 +253,47 @@ function streamQuality(stream) {
   return 0
 }
 
+/**
+ * Troca a marca exibida nas fontes do FenixFlix pela do OmakisAddon.
+ * A qualidade (4K/1080p/720p...) continua visível na descrição.
+ */
+function normalizeStreamBrand(stream) {
+  if (!stream) return stream
+
+  const name = String(stream.name || '')
+  const title = String(stream.title || '')
+  if (!/fenix\s*flix/i.test(name) && !/fenix\s*flix/i.test(title)) return stream
+
+  const nameQuality = name.replace(/^.*?fenix\s*flix\s*/i, '').trim()
+  const hintQuality = String(
+    (stream.behaviorHints && stream.behaviorHints.filename) || ''
+  ).trim()
+  // "HD"/"SD" são vagos; nesses casos o arquivo informado pelo FenixFlix
+  // (ex.: "720p") é mais preciso.
+  const quality =
+    (!nameQuality || /^(hd|sd)$/i.test(nameQuality)) && hintQuality
+      ? hintQuality
+      : nameQuality
+  const cleanTitle = title.replace(/fenix\s*flix/gi, 'OmakisAddon').trim()
+  const hasQuality = /\b(4k|2160p?|1080p?|720p?|480p?|360p?|sd|hd)\b/i.test(cleanTitle)
+
+  return {
+    ...stream,
+    name: 'OmakisAddon',
+    title:
+      quality && !hasQuality
+        ? `📺 ${quality}\n${cleanTitle}`.trim()
+        : cleanTitle
+  }
+}
+
 /** Junta as fontes do site com as do FenixFlix, sem duplicar e da melhor para a pior. */
 function mergeStreams(groups) {
   const seen = new Set()
   const merged = []
 
-  for (const stream of [].concat(...groups)) {
+  for (const raw of [].concat(...groups)) {
+    const stream = normalizeStreamBrand(raw)
     if (!stream) continue
 
     const key =

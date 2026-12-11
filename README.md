@@ -31,7 +31,8 @@ Desenvolvido com o [Stremio Addon SDK](https://github.com/Stremio/stremio-addon-
   catálogos de terceiros (TMDB, IMDb, listas de outros addons), o addon
   identifica o título e mostra as fontes do site Animes Digital também ali.
 - **Fontes extras do FenixFlix** — as fontes dele são somadas às do Animes
-  Digital em todos os títulos.
+  Digital em todos os títulos, sempre exibidas com o nome **OmakisAddon**
+  (a qualidade real fica na descrição da fonte).
 - **Cache em memória** para reduzir requisições ao site e acelerar a navegação.
 
 > O addon apenas lê páginas públicas do site. Não hospeda, armazena nem
