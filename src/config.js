@@ -56,5 +56,17 @@ module.exports = {
 
   USER_AGENT:
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-    '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+
+  // Integração com o FenixFlix (catálogos e fontes extras).
+  // Desative com FENIXFLIX=false se quiser apenas o Animes Digital.
+  FENIXFLIX: {
+    enabled: process.env.FENIXFLIX !== 'false',
+    baseUrl: (process.env.FENIXFLIX_URL || 'https://fenixflix.fenixhub.online').replace(/\/+$/, ''),
+    // Preferências enviadas no caminho da URL deles (qualidade/áudio).
+    config:
+      process.env.FENIXFLIX_CONFIG ||
+      'qualities=4k,1080p,720p,sd|audio=dublado,legendado|fallback=1',
+    timeoutMs: 20000
+  }
 }

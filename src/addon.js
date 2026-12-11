@@ -5,6 +5,7 @@ const { addonBuilder } = require('stremio-addon-sdk')
 const config = require('./config')
 const scraper = require('./scraper')
 const resolver = require('./resolver')
+const fenixflix = require('./fenixflix')
 const pkg = require('../package.json')
 
 function isSeriesType(type) {
@@ -17,15 +18,16 @@ const manifest = {
   name: 'OmakisAddon',
   description:
     'OmakisAddon — assista aos animes, doramas e filmes do site Animes Digital (animesdigital.org) ' +
-    'direto no Stremio. Catálogo com os últimos títulos, busca e players em HLS/MP4. ' +
-    'Addon não oficial, sem vínculo com o site.',
+    'direto no Stremio. Catálogo com os últimos títulos, busca e players em HLS/MP4, ' +
+    'além dos catálogos e fontes extras do FenixFlix. ' +
+    'Addon não oficial, sem vínculo com os sites.',
   logo: `${config.PUBLIC_URL}/logo.svg`,
   // "tv" é o tipo que alguns clientes (Nuvio) usam para séries. Declaramos os
   // dois para que o addon nunca seja filtrado na hora de buscar as fontes.
   // "movie" serve para filmes do site abertos a partir de catálogos externos.
   types: ['series', 'tv', 'movie'],
   resources: [
-    { name: 'catalog', types: ['series', 'tv'] },
+    { name: 'catalog', types: ['series', 'tv', 'movie'] },
     { name: 'meta', types: ['series', 'tv', 'movie'] },
     { name: 'stream', types: ['series', 'tv', 'movie'] }
   ],
@@ -44,7 +46,9 @@ const manifest = {
       id: 'search',
       name: 'Buscar Animes',
       extra: [{ name: 'search', isRequired: true }]
-    }
+    },
+    // Catálogos espelhados do FenixFlix (vazios se FENIXFLIX=false).
+    ...fenixflix.manifestCatalogs()
   ],
   behaviorHints: {
     adult: false
@@ -58,9 +62,20 @@ const builder = new addonBuilder(manifest)
 // ---------------------------------------------------------------------------
 
 builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
-  if (!isSeriesType(type)) return { metas: [] }
-
   const skip = Math.max(0, Number(extra.skip) || 0)
+
+  // Catálogos espelhados do FenixFlix.
+  const fenixCatalog = fenixflix.catalogById(type, id)
+  if (fenixCatalog) {
+    try {
+      return { metas: await fenixflix.getCatalog(type, fenixCatalog, skip) }
+    } catch (error) {
+      console.error(`[fenixflix] erro no catálogo "${id}":`, error.message)
+      return { metas: [] }
+    }
+  }
+
+  if (!isSeriesType(type)) return { metas: [] }
 
   try {
     if (id === 'latest') {
@@ -85,17 +100,29 @@ builder.defineCatalogHandler(async ({ type, id, extra = {} }) => {
 // ---------------------------------------------------------------------------
 
 builder.defineMetaHandler(async ({ type, id }) => {
-  if (!isSeriesType(type) || !id.startsWith('ad:anime:')) return { meta: null }
+  const normalized = String(id || '').trim()
 
-  // Alguns clientes acrescentam "temporada:episódio" ao id do anime.
-  const slug = id.slice('ad:anime:'.length).replace(/:\d+:\d+$/, '')
+  if (normalized.startsWith('ad:anime:')) {
+    if (!isSeriesType(type)) return { meta: null }
 
-  try {
-    return { meta: await scraper.getMeta(slug) }
-  } catch (error) {
-    console.error(`[animesdigital] erro no meta "${slug}":`, error.message)
-    return { meta: null }
+    // Alguns clientes acrescentam "temporada:episódio" ao id do anime.
+    const slug = normalized.slice('ad:anime:'.length).replace(/:\d+:\d+$/, '')
+
+    try {
+      return { meta: await scraper.getMeta(slug) }
+    } catch (error) {
+      console.error(`[animesdigital] erro no meta "${slug}":`, error.message)
+      return { meta: null }
+    }
   }
+
+  // IDs de outros catálogos: usamos o meta do FenixFlix (em PT-BR), que
+  // costuma ser mais completo para os títulos que ele lista.
+  if (!isSeriesType(type) && type !== 'movie') return { meta: null }
+  if (!fenixflix.enabled) return { meta: null }
+
+  const meta = await fenixflix.getMeta(type, normalized)
+  return { meta }
 })
 
 // ---------------------------------------------------------------------------
@@ -151,39 +178,121 @@ async function streamsForAnimeId(target) {
   return scraper.getStreams(video.id.slice('ad:ep:'.length))
 }
 
+// Prefixos de IDs externos que o resolver sabe traduzir para o site.
+// IDs internos do FenixFlix (zeusanime*, dramabox:...) não passam por ele.
+const EXTERNAL_ID_PREFIXES = /^(tt\d|tmdb:|kitsu:|mal:|anilist:|anidb:)/i
+
+const QUALITY_TIERS = [
+  [/\b(4k|2160p?|uhd)\b/i, 2160],
+  [/\b(1440p?|qhd)\b/i, 1440],
+  [/\b(1080p?|full\s*hd|fullhd|fhd)\b/i, 1080],
+  [/\b(720p?|hd)\b/i, 720],
+  [/\b(480p?)\b/i, 480],
+  [/\b(360p?|sd)\b/i, 360],
+  [/\b(cam)\b/i, 100]
+]
+
+/** Nota de qualidade aproximada, só para ordenar as fontes na lista. */
+function streamQuality(stream) {
+  const haystack = [
+    stream.name,
+    stream.title,
+    stream.behaviorHints && stream.behaviorHints.filename
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  for (const [pattern, score] of QUALITY_TIERS) {
+    if (pattern.test(haystack)) return score
+  }
+  return 0
+}
+
+/** Junta as fontes do site com as do FenixFlix, sem duplicar e da melhor para a pior. */
+function mergeStreams(groups) {
+  const seen = new Set()
+  const merged = []
+
+  for (const stream of [].concat(...groups)) {
+    if (!stream) continue
+
+    const key =
+      stream.url ||
+      stream.externalUrl ||
+      (stream.infoHash ? `${stream.infoHash}:${stream.fileIdx || 0}` : '')
+
+    if (key) {
+      if (seen.has(key)) continue
+      seen.add(key)
+    }
+
+    merged.push(stream)
+  }
+
+  return merged
+    .map((stream, index) => ({ stream, index, quality: streamQuality(stream) }))
+    .sort((a, b) => b.quality - a.quality || a.index - b.index)
+    .slice(0, 40)
+    .map(({ stream }) => stream)
+}
+
 builder.defineStreamHandler(async ({ type, id }) => {
   const startedAt = Date.now()
+  const groups = []
+  let resolved = null
+
+  if (!isSeriesType(type) && type !== 'movie') return { streams: [] }
 
   try {
     const target = parseStreamId(id)
 
     if (target) {
-      const streams =
+      groups.push(
         target.kind === 'episode'
           ? await scraper.getStreams(target.videoId)
           : await streamsForAnimeId(target)
+      )
+    } else {
+      // Título aberto em outro catálogo (TMDB/IMDb/Kitsu/AniList...): descobre
+      // qual anime do site corresponde e soma as fontes extras do FenixFlix.
+      // As duas consultas são independentes, então rodam em paralelo — assim o
+      // addon não espera a resolução do site quando só há fonte no FenixFlix.
+      const siteStreams = EXTERNAL_ID_PREFIXES.test(id)
+        ? resolver
+            .resolveExternal(type, id)
+            .catch((error) => {
+              console.warn(`[animesdigital] não foi possível resolver "${id}":`, error.message)
+              return null
+            })
+            .then(async (result) => {
+              resolved = result
+              if (!result) {
+                console.log(`[animesdigital] "${id}" (${type}) não corresponde a nenhum título do site`)
+                return []
+              }
+              return scraper.getStreams(result.videoId)
+            })
+            .catch((error) => {
+              console.warn(`[animesdigital] erro nas fontes do site "${id}":`, error.message)
+              return []
+            })
+        : Promise.resolve([])
 
-      logStreams(id, streams, startedAt)
-      return { streams }
+      const [siteResult, fenixResult] = await Promise.allSettled([
+        siteStreams,
+        fenixflix.getStreams(type, id)
+      ])
+
+      if (siteResult.status === 'fulfilled') groups.push(siteResult.value)
+      if (fenixResult.status === 'fulfilled') groups.push(fenixResult.value)
     }
-
-    // Título aberto em outro catálogo (TMDB/IMDb/Kitsu/AniList...): descobre
-    // qual anime do site corresponde e responde com as fontes dele.
-    if (!isSeriesType(type) && type !== 'movie') return { streams: [] }
-
-    const resolved = await resolver.resolveExternal(type, id)
-    if (!resolved) {
-      console.log(`[animesdigital] "${id}" (${type}) não corresponde a nenhum título do site`)
-      return { streams: [] }
-    }
-
-    const streams = await scraper.getStreams(resolved.videoId)
-    logStreams(id, streams, startedAt, resolved)
-    return { streams }
   } catch (error) {
     console.error(`[animesdigital] erro nos streams "${id}":`, error.message)
-    return { streams: [] }
   }
+
+  const streams = mergeStreams(groups)
+  logStreams(id, streams, startedAt, resolved)
+  return { streams }
 })
 
 function logStreams(id, streams, startedAt, resolved) {

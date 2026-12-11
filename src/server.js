@@ -339,13 +339,15 @@ app.get('/', (req, res) => {
       <ul>
         <li>Catálogo com os últimos animes adicionados</li>
         <li>Busca integrada na aba Explorar do Stremio</li>
+        <li>Catálogos extras do FenixFlix (filmes, séries, datas especiais e novos episódios)</li>
         <li>Fontes também em títulos abertos por catálogos de terceiros (TMDB/IMDb)</li>
         <li>Episódios em HLS (Player FHD) e MP4 (Player 2)</li>
       </ul>
 
       <div class="note">
-        Conteúdo hospedado por terceiros. Este addon apenas lê o catálogo público do
-        <a href="https://animesdigital.org" target="_blank" rel="noreferrer">animesdigital.org</a>.
+        Conteúdo hospedado por terceiros. Este addon apenas lê catálogos públicos do
+        <a href="https://animesdigital.org" target="_blank" rel="noreferrer">animesdigital.org</a>
+        e do <a href="https://fenixflix.fenixhub.online/configure" target="_blank" rel="noreferrer">FenixFlix</a>.
       </div>
     </div>
   </main>

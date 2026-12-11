@@ -27,6 +27,10 @@ Desenvolvido com o [Stremio Addon SDK](https://github.com/Stremio/stremio-addon-
 - **Fontes em títulos de outros catálogos** — ao abrir um anime/série/filme em
   catálogos de terceiros (TMDB, IMDb, listas de outros addons), o addon
   identifica o título e mostra as fontes do site Animes Digital também ali.
+- **Catálogos e fontes extras do FenixFlix** — espelha as listas
+  *Filmes Populares*, *Séries Populares*, *Datas Especiais* e *Novos Episódios*
+  do addon [FenixFlix](https://fenixflix.fenixhub.online/configure) e soma as
+  fontes dele às do Animes Digital. Pode ser desligado com `FENIXFLIX=false`.
 - **Cache em memória** para reduzir requisições ao site e acelerar a navegação.
 
 > O addon apenas lê páginas públicas do site. Não hospeda, armazena nem
@@ -93,6 +97,9 @@ usando a rede de verdade.
 | `PORT`          | `7000`                       | Porta do servidor. |
 | `PUBLIC_URL`    | `http://127.0.0.1:<PORT>`    | URL pública usada no manifest (logo) e no proxy. **Defina em produção.** |
 | `PROXY_STREAMS` | `false`                      | Se `true`, os MP4 do Blogger passam por `/proxy`. Necessário quando o addon roda em servidor remoto (veja abaixo). |
+| `FENIXFLIX`     | `true`                       | Liga/desliga a integração com o FenixFlix. Use `false` para ficar só no Animes Digital. |
+| `FENIXFLIX_URL` | `https://fenixflix.fenixhub.online` | Endereço base do addon FenixFlix. |
+| `FENIXFLIX_CONFIG` | `qualities=4k,1080p,720p,sd\|audio=dublado,legendado\|fallback=1` | Preferências de qualidade/áudio enviadas ao FenixFlix. |
 
 Exemplo:
 
@@ -331,6 +338,7 @@ Resposta de exemplo: `{"slug":"shingeki-no-kyojin-2","siteEpisode":7,...}`.
 src/
   addon.js    # manifest + handlers (catálogo, meta, stream)
   resolver.js # traduz IDs externos (IMDb/Kitsu/AniList/MAL) para o site
+  fenixflix.js # catálogos e fontes extras do addon FenixFlix
   server.js   # Express, landing page, proxy e rotas do SDK
   scraper.js  # parsing do site e resolução de players
   hls.js      # descobre a resolução real dos players HLS
