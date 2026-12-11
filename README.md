@@ -19,9 +19,11 @@ Desenvolvido com o [Stremio Addon SDK](https://github.com/Stremio/stremio-addon-
 - **Ficha completa** — pôster, sinopse, ano, gêneros e lista de episódios
   (inclusive séries longas com centenas de episódios, que o site pagina).
 - **Streams**:
-  - **Player 1 (HLS)** — playlist `.m3u8` direta do CDN usado pelo site, com a
+  - **Player 1 (HLS)** — playlist `.m3u8` do CDN usado pelo site, com a
     resolução real detectada (ex.: `HLS 720p`, `HLS 1080p`) em vez de um
-    rótulo fixo "FHD".
+    rótulo fixo "FHD". A playlist e os segmentos passam pelas rotas `/hls` e
+    `/proxy` do próprio addon, que injetam o `Referer` exigido pelo CDN (sem
+    isso alguns players recebem 403 e o Full HD não abre).
   - **Player 2 (MP4)** — resolução automática dos vídeos do Blogger
     (720p, 480p e 360p).
   - As fontes são ordenadas da maior para a menor qualidade; em empate, o HLS
@@ -97,7 +99,7 @@ usando a rede de verdade.
 | Variável        | Padrão                       | Descrição |
 | --------------- | ---------------------------- | --------- |
 | `PORT`          | `7000`                       | Porta do servidor. |
-| `PUBLIC_URL`    | `http://127.0.0.1:<PORT>`    | URL pública usada no manifest (logo) e no proxy. **Defina em produção.** |
+| `PUBLIC_URL`    | `http://127.0.0.1:<PORT>`    | URL pública usada no manifest (logo) e nas rotas `/proxy` e `/hls`. **Defina em produção.** |
 | `PROXY_STREAMS` | `false`                      | Se `true`, os MP4 do Blogger passam por `/proxy`. Necessário quando o addon roda em servidor remoto (veja abaixo). |
 | `FENIXFLIX`     | `true`                       | Liga/desliga a integração com o FenixFlix. Use `false` para ficar só no Animes Digital. |
 | `FENIXFLIX_URL` | `https://fenixflix.fenixhub.online` | Endereço base do addon FenixFlix. |

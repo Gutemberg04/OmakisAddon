@@ -581,6 +581,16 @@ async function hlsInfo(url) {
 }
 
 /**
+ * O CDN do site exige o Referer de animesdigital.org nos segmentos do HLS.
+ * Como o player do Stremio/Nuvio não envia esse cabeçalho, entregamos a
+ * playlist pelo /hls do próprio addon, que injeta o Referer e reescreve os
+ * segmentos para passarem pelo /proxy.
+ */
+function hlsProxyUrl(url) {
+  return `${config.PUBLIC_URL}/hls?url=${encodeURIComponent(url)}`
+}
+
+/**
  * Converte uma playlist HLS em fontes, usando a resolução real de cada
  * variante (1080p/720p/...). Quando o playlist é de mídia, mede o primeiro
  * segmento para não anunciar uma qualidade que o vídeo não tem.
@@ -599,7 +609,7 @@ async function buildHlsStreams(title, url) {
       streams.push({
         name: 'OmakisAddon',
         title: `${title} • Player 1 (HLS ${variant.height}p)`,
-        url: variant.url,
+        url: hlsProxyUrl(variant.url),
         __height: variant.height,
         behaviorHints: { bingeGroup: `animesdigital-hls-${variant.height}` }
       })
@@ -612,7 +622,7 @@ async function buildHlsStreams(title, url) {
     streams.push({
       name: 'OmakisAddon',
       title: `${title} • Player 1 (HLS${height ? ` ${height}p` : ''})`,
-      url,
+      url: hlsProxyUrl(url),
       __height: height,
       behaviorHints: { bingeGroup: 'animesdigital-hls' }
     })

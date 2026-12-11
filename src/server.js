@@ -39,6 +39,7 @@ app.use((req, res, next) => {
 const ALLOWED_PROXY_HOSTS = [
   /(^|\.)googlevideo\.com$/i,
   /(^|\.)mywallpaper-4k-image\.net$/i,
+  /(^|\.)maximaimg\.online$/i,
   /(^|\.)animesdigital\.org$/i,
   /(^|\.)blogger\.com$/i,
   /(^|\.)blogspot\.com$/i,
@@ -73,6 +74,9 @@ app.get('/proxy', async (req, res) => {
   try {
     const headers = {
       'user-agent': config.USER_AGENT,
+      // Os CDNs do site (principalmente os dos players HLS) devolvem 403
+      // quando a requisição não parece ter saído do próprio site.
+      referer: `${config.SITE_URL}/`,
       accept: '*/*'
     }
     if (req.headers.range) headers.range = req.headers.range
@@ -106,6 +110,110 @@ app.get('/proxy', async (req, res) => {
   } catch (error) {
     console.error('[animesdigital] erro no proxy:', error.message)
     if (!res.headersSent) res.status(502).send('Falha ao acessar a origem')
+    else res.destroy()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// HLS
+// ---------------------------------------------------------------------------
+//
+// Os CDNs do Animes Digital só entregam os segmentos quando a requisição traz
+// o Referer do site. O player do Stremio/Nuvio não envia esse cabeçalho, então
+// o Full HD (HLS) falhava com 403 em vários títulos. Esta rota baixa a
+// playlist, reescreve cada segmento para passar pelo /proxy (que injeta o
+// cabeçalho) e entrega a playlist já ajustada.
+
+function proxiedUrl(route, absoluteUrl) {
+  return `${config.PUBLIC_URL}/${route}?url=${encodeURIComponent(absoluteUrl)}`
+}
+
+function rewriteHlsPlaylist(playlist, playlistUrl) {
+  // Playlist master: as linhas são outras playlists (continuam no /hls).
+  // Playlist de mídia: as linhas são segmentos (vão para o /proxy).
+  const route = /#EXT-X-STREAM-INF:/i.test(playlist) ? 'hls' : 'proxy'
+
+  return playlist
+    .split(/\r?\n/)
+    .map((rawLine) => {
+      const line = rawLine.trim()
+      if (!line) return rawLine
+
+      // URI="..." aparece em #EXT-X-KEY, #EXT-X-MAP, #EXT-X-MEDIA e afins.
+      // Chaves/init segments e legendas são arquivos, não playlists: vão
+      // pelo /proxy mesmo quando a playlist é master.
+      if (line.startsWith('#')) {
+        const binaryUri =
+          /^#EXT-X-(KEY|SESSION-KEY|MAP):/i.test(line) || /TYPE=SUBTITLES/i.test(line)
+        const uriRoute = binaryUri ? 'proxy' : route
+
+        return rawLine.replace(/URI="([^"]+)"/gi, (match, uri) => {
+          try {
+            return `URI="${proxiedUrl(uriRoute, new URL(uri, playlistUrl).href)}"`
+          } catch {
+            return match
+          }
+        })
+      }
+
+      try {
+        return proxiedUrl(route, new URL(line, playlistUrl).href)
+      } catch {
+        return rawLine
+      }
+    })
+    .join('\n')
+}
+
+app.options('/hls', (req, res) => {
+  res.setHeader('access-control-allow-origin', '*')
+  res.setHeader('access-control-allow-methods', 'GET,HEAD,OPTIONS')
+  res.status(204).end()
+})
+
+app.get('/hls', async (req, res) => {
+  const raw = typeof req.query.url === 'string' ? req.query.url : ''
+  if (!raw) return res.status(400).send('Parâmetro "url" ausente')
+
+  let target
+  try {
+    target = new URL(raw)
+  } catch {
+    return res.status(400).send('URL inválida')
+  }
+
+  if (!isProxyAllowed(target)) return res.status(403).send('Host não permitido')
+
+  try {
+    const upstream = await fetch(target, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        'user-agent': config.USER_AGENT,
+        referer: `${config.SITE_URL}/`,
+        accept: 'application/vnd.apple.mpegurl,application/x-mpegURL,*/*'
+      }
+    })
+
+    if (!upstream.ok) {
+      return res
+        .status(upstream.status)
+        .send(`Falha ao buscar a playlist (HTTP ${upstream.status})`)
+    }
+
+    const playlist = await upstream.text()
+    if (!playlist.includes('#EXTM3U')) {
+      return res.status(502).send('A origem não devolveu uma playlist HLS')
+    }
+
+    res.status(200)
+    res.setHeader('access-control-allow-origin', '*')
+    res.setHeader('content-type', 'application/vnd.apple.mpegurl')
+    res.setHeader('cache-control', 'no-cache')
+    res.send(rewriteHlsPlaylist(playlist, upstream.url || target.href))
+  } catch (error) {
+    console.error('[animesdigital] erro no hls:', error.message)
+    if (!res.headersSent) res.status(502).send('Falha ao acessar a playlist')
     else res.destroy()
   }
 })
