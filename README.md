@@ -285,11 +285,11 @@ Em produção, troque `PUBLIC_URL` pelo domínio HTTPS e adicione
 ```
 Stremio
   │
-  ├─ /catalog/series/latest.json ─────► /ultimos-titulos-adicionados/page/N/
+  ├─ /catalog/series/mix-new.json ────► "Novos Episódios" (site + FenixFlix)
   ├─ /catalog/series/search/...  ─────► /pesquisa/<termo>/page/N/
   ├─ /meta/series/ad:anime:<slug>.json ► /anime/a/<slug> (+ /page/N/)
   ├─ /stream/series/ad:ep:<id>.json ──► /video/a/<id>/
-  │                                        ├─ iframe api.anivideo.net?d=<m3u8> → stream HLS
+  │                                        ├─ iframe api.anivideo.net → player HLS (m3u8)
   │                                        └─ iframe animesdigital.org/<base64> → Blogger → MP4
   └─ /stream/*/tt1234567:1:5.json ────► resolvedor de IDs externos (veja abaixo)
 ```

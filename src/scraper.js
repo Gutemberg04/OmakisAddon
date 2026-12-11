@@ -29,6 +29,18 @@ const HTML_HEADERS = {
   pragma: 'no-cache'
 }
 
+// O player novo (api.anivideo.net/cdn/v1...) só entrega a página quando a
+// requisição parece a de um iframe de navegador. Sem estes cabeçalhos ele
+// responde 403 "Sinal interrompido".
+const PLAYER_HEADERS = {
+  accept:
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'accept-language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
+  'sec-fetch-dest': 'iframe',
+  'sec-fetch-mode': 'navigate',
+  'sec-fetch-site': 'cross-site'
+}
+
 // ---------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------
@@ -530,6 +542,30 @@ function parseEpisodePage(html) {
   return { title, iframes: [...iframes] }
 }
 
+/**
+ * Extrai as URLs de vídeo do HTML de um player (JW Player/STCode).
+ * As fontes aparecem como `file: "https:\/\/cdn...\/index.m3u8"`.
+ */
+function extractPlayerSources(html) {
+  const text = String(html || '')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\\//g, '/')
+    .replace(/&amp;/g, '&')
+
+  const sources = new Set()
+  const isMedia = (url) => /\.(m3u8|mp4)(\?|$)/i.test(url)
+
+  for (const match of text.matchAll(/(?:file|src)\s*:\s*["'](https?:\/\/[^"']+)["']/gi)) {
+    if (isMedia(match[1])) sources.add(match[1])
+  }
+
+  for (const match of text.matchAll(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/gi)) {
+    sources.add(match[0])
+  }
+
+  return [...sources]
+}
+
 const HLS_INFO_TTL = 24 * 60 * 60 * 1000
 
 /** Resolução real do HLS. Guardamos por 24h porque o arquivo não muda. */
@@ -542,6 +578,47 @@ async function hlsInfo(url) {
     )
     return null
   }
+}
+
+/**
+ * Converte uma playlist HLS em fontes, usando a resolução real de cada
+ * variante (1080p/720p/...). Quando o playlist é de mídia, mede o primeiro
+ * segmento para não anunciar uma qualidade que o vídeo não tem.
+ */
+async function buildHlsStreams(title, url) {
+  const streams = []
+  const info = await hlsInfo(url)
+
+  if (info && info.variants && info.variants.length) {
+    const seenHeights = new Set()
+
+    for (const variant of info.variants) {
+      if (!variant.height || seenHeights.has(variant.height)) continue
+      seenHeights.add(variant.height)
+
+      streams.push({
+        name: 'OmakisAddon',
+        title: `${title} • Player 1 (HLS ${variant.height}p)`,
+        url: variant.url,
+        __height: variant.height,
+        behaviorHints: { bingeGroup: `animesdigital-hls-${variant.height}` }
+      })
+    }
+  }
+
+  if (!streams.length) {
+    const height = info && info.height ? info.height : 0
+
+    streams.push({
+      name: 'OmakisAddon',
+      title: `${title} • Player 1 (HLS${height ? ` ${height}p` : ''})`,
+      url,
+      __height: height,
+      behaviorHints: { bingeGroup: 'animesdigital-hls' }
+    })
+  }
+
+  return streams
 }
 
 async function getStreams(videoId) {
@@ -584,52 +661,53 @@ async function buildStreams(videoId, trace) {
       }
 
       try {
-      // Player 1: HLS direto (api.anivideo.net/videohls.php?d=<m3u8>)
-      if (parsedUrl.hostname.endsWith('anivideo.net') && /videohls/i.test(parsedUrl.pathname)) {
-        const direct = parsedUrl.searchParams.get('d')
-        let hls = direct
-        try {
-          hls = direct ? decodeURIComponent(direct) : direct
-        } catch {
-          /* mantém o valor original */
-        }
-
-        if (hls && /^https?:\/\//i.test(hls)) {
-          const info = await hlsInfo(hls)
-
-          if (info && info.variants && info.variants.length) {
-            const seenHeights = new Set()
-
-            // Master playlist: cada variante vira uma fonte com a qualidade
-            // real, para o usuário escolher 1080p/720p/480p de verdade.
-            for (const variant of info.variants) {
-              if (!variant.height || seenHeights.has(variant.height)) continue
-              seenHeights.add(variant.height)
-
-              result.hls.push({
-                name: 'OmakisAddon',
-                title: `${title} • Player 1 (HLS ${variant.height}p)`,
-                url: variant.url,
-                __height: variant.height,
-                behaviorHints: { bingeGroup: `animesdigital-hls-${variant.height}` }
-              })
-            }
+      // Player 1: HLS (api.anivideo.net)
+      if (parsedUrl.hostname.endsWith('anivideo.net')) {
+        // Formato antigo: videohls.php?d=<m3u8>
+        if (/videohls/i.test(parsedUrl.pathname)) {
+          const direct = parsedUrl.searchParams.get('d')
+          let hls = direct
+          try {
+            hls = direct ? decodeURIComponent(direct) : direct
+          } catch {
+            /* mantém o valor original */
           }
 
-          if (!result.hls.length) {
-            const height = info && info.height ? info.height : 0
+          if (hls && /^https?:\/\//i.test(hls)) {
+            result.hls.push(...(await buildHlsStreams(title, hls)))
+          } else {
+            result.fallback = iframe
+          }
+          return result
+        }
 
-            result.hls.push({
+        // Formato novo (STCode/JW Player): a playlist está no HTML do player.
+        const player = await fetchText(iframe, { headers: PLAYER_HEADERS })
+        const sources = extractPlayerSources(player.html)
+        const seenSources = new Set()
+
+        for (const source of sources.slice(0, 4)) {
+          if (seenSources.has(source)) continue
+          seenSources.add(source)
+
+          if (/\.m3u8(\?|$)/i.test(source)) {
+            result.hls.push(...(await buildHlsStreams(title, source)))
+          } else if (/\.mp4(\?|$)/i.test(source)) {
+            const url = config.PROXY_STREAMS
+              ? `${config.PUBLIC_URL}/proxy?url=${encodeURIComponent(source)}`
+              : source
+
+            result.mp4.push({
               name: 'OmakisAddon',
-              title: `${title} • Player 1 (HLS${height ? ` ${height}p` : ''})`,
-              url: hls,
-              __height: height,
-              behaviorHints: { bingeGroup: 'animesdigital-hls' }
+              title: `${title} • Player 1 (MP4)`,
+              url,
+              __height: 0,
+              behaviorHints: { bingeGroup: 'animesdigital-mp4-player1' }
             })
           }
-        } else {
-          result.fallback = iframe
         }
+
+        if (!result.hls.length && !result.mp4.length) result.fallback = iframe
         return result
       }
 

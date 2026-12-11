@@ -287,13 +287,50 @@ function normalizeStreamBrand(stream) {
   }
 }
 
+// "Black Clover 2 Episódio 10 • Player 2 (MP4 720p)"
+const SITE_STREAM_TITLE =
+  /^(.*?)\s*•\s*Player\s*\d\s*\((HLS|MP4)(?:\s+([^)]*))?\)\s*$/i
+
+/**
+ * Dá às fontes do Animes Digital o mesmo formato das fontes do FenixFlix:
+ * qualidade na primeira linha, título na segunda e o tipo (HLS/MP4) na terceira.
+ */
+function formatSiteStream(stream) {
+  if (!stream) return stream
+
+  const title = String(stream.title || '')
+  const fromPlayer = title.match(SITE_STREAM_TITLE)
+
+  if (fromPlayer) {
+    const [, media, protocol, qualityRaw] = fromPlayer
+    const quality = String(qualityRaw || '').trim()
+    const lines = []
+    if (quality) lines.push(`📺 ${quality}`)
+    lines.push(`🐦‍🔥 ${media.trim()}`)
+    lines.push(String(protocol).toUpperCase() === 'HLS' ? '📡 HLS' : '🎞️ MP4')
+    return { ...stream, title: lines.join('\n') }
+  }
+
+  // Fallback: "Título • Abrir player externo" / "• Abrir episódio no site"
+  const fallback = title.match(/^(.*?)\s*•\s*(Abrir .+)$/i)
+  if (fallback && stream.externalUrl) {
+    return { ...stream, title: `🐦‍🔥 ${fallback[1].trim()}\n🔗 ${fallback[2].trim()}` }
+  }
+
+  return stream
+}
+
+function normalizeStreamDisplay(stream) {
+  return formatSiteStream(normalizeStreamBrand(stream))
+}
+
 /** Junta as fontes do site com as do FenixFlix, sem duplicar e da melhor para a pior. */
 function mergeStreams(groups) {
   const seen = new Set()
   const merged = []
 
   for (const raw of [].concat(...groups)) {
-    const stream = normalizeStreamBrand(raw)
+    const stream = normalizeStreamDisplay(raw)
     if (!stream) continue
 
     const key =
